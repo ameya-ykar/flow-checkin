@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flow Check-in — Zero-Scraping Time &amp; R&amp;D Capture</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">FC</div>
+        <div>
+          <h1 class="brand-title">Flow Check-in</h1>
+          <p class="brand-subtitle">Zero-scraping, user-initiated time &amp; R&amp;D capture</p>
+        </div>
+      </div>
+
+      <div class="vertical-switch" role="tablist" aria-label="Industry vertical">
+        <button class="vertical-btn active" data-vertical="engineering">Engineering (Asana • R&amp;D)</button>
+        <button class="vertical-btn" data-vertical="consulting">Legal &amp; Consulting (Clio • Billable)</button>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-focus-mode" class="btn btn-secondary">Focus Mode: OFF</button>
+        <button id="btn-demo-reminder" class="btn btn-secondary">Demo Reminder</button>
+        <button id="btn-export-csv" class="btn btn-secondary" disabled>Export CSV</button>
+        <button id="btn-reset" class="btn btn-ghost">Reset</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="panel">
+        <div class="panel-body">
+          <div class="section-label">Zero-Scraping Controls</div>
+          <div class="card" style="padding:10px;">
+            <label class="field">
+              <span>Check-in Nudge Interval</span>
+              <select id="setting-nudge">
+                <option value="30">Every 30 minutes</option>
+                <option value="45">Every 45 minutes</option>
+                <option value="60" selected>Every 1 hour (Default)</option>
+                <option value="90">Every 90 minutes</option>
+                <option value="120">Every 2 hours</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Hold-to-Check-In Hotkey</span>
+              <select id="setting-hotkey">
+                <option value="CapsLock">CapsLock (Default)</option>
+                <option value="Alt">Alt / Option</option>
+                <option value="Control">Ctrl</option>
+                <option value="F8">F8</option>
+              </select>
+            </label>
+
+            <label class="field" style="flex-direction:row; align-items:center; justify-content:space-between; margin-bottom:0; background:var(--surface-subtle); border:1px solid var(--border); padding:8px 10px; border-radius:6px;">
+              <div>
+                <div style="font-weight:600; font-size:12px;">Focus Mode</div>
+                <div class="helper-text">Mute all check-in reminders</div>
+              </div>
+              <input id="setting-focus" type="checkbox" style="width:16px; height:16px; cursor:pointer;" />
+            </label>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span id="tasks-title">Asana Tasks (R&amp;D Locked)</span>
+              <span class="mini-tag">Read-only</span>
+            </div>
+            <div id="tasks-list" class="card-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span>Today's Check-ins</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" id="btn-import" class="link-btn">+ Paste real day</button>
+                <span id="checkin-count" class="mini-tag">0/6</span>
+              </div>
+            </div>
+            <div id="checkins-list" class="card-list"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Stage -->
+      <section class="panel">
+        <div class="zero-banner">
+          <div>
+            <h2>Zero-Scraping Architecture — 100% User-Initiated</h2>
+            <p>No screen capture, no calendar OAuth, no Slack scraping. Matches strictly from your 5-second hotkey check-ins.</p>
+          </div>
+          <div class="zero-pills">
+            <span class="zero-pill">No Screen Capture</span>
+            <span class="zero-pill">No Calendar OAuth</span>
+            <span class="zero-pill">No Slack Scraping</span>
+            <span class="zero-pill">Human Approval Gate</span>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-value" id="m-logged">0h</div>
+            <div class="metric-label">Approved &amp; Synced</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="m-qualified">0h</div>
+            <div class="metric-label" id="m-qualified-label">R&amp;D Qualified</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="m-unedited">—</div>
+            <div class="metric-label">Accepted Unedited</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="m-review">—</div>
+            <div class="metric-label">Review Time</div>
+          </div>
+        </div>
+
+        <div class="draft-area">
+          <div id="samples-row" class="samples-row"></div>
+          <div id="draft-mount"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Capsule + 60% Translucent 30s Reminder -->
+  <div id="flow-dock" class="flow-dock">
+    <div id="flow-reminder" class="flow-reminder hidden" role="status" aria-live="polite">
+      <div class="flow-reminder-body">
+        <div class="flow-reminder-head">
+          <span class="flow-reminder-title">Gentle Check-in Reminder</span>
+          <button type="button" id="btn-reminder-close" class="flow-reminder-x" title="Dismiss">✕</button>
+        </div>
+        <p id="flow-reminder-text" class="flow-reminder-text">
+          You haven't updated anything in the past hour. Would you like to update anything?
+        </p>
+        <div class="flow-reminder-actions">
+          <button type="button" id="btn-reminder-update" class="flow-reminder-cta">Update now</button>
+          <span id="flow-reminder-countdown" class="flow-reminder-timer">30s</span>
+        </div>
+      </div>
+      <div class="flow-reminder-progress">
+        <div id="flow-reminder-bar" class="flow-reminder-bar"></div>
+      </div>
+    </div>
+
+    <button type="button" id="btn-flow-trigger" class="flow-dock-pill">
+      <span class="flow-dot"></span>
+      <span>Hold <kbd id="flow-hotkey-label">CapsLock</kbd> to check in</span>
+    </button>
+  </div>
+
+  <!-- Floating Check-in Chat Box -->
+  <div id="flow-overlay" class="flow-overlay hidden" role="dialog" aria-label="Quick Check-in">
+    <div class="flow-bar">
+      <div class="flow-bar-top">
+        <div style="display:flex; align-items:center; gap:9px;">
+          <span class="flow-dot"></span>
+          <span style="font-size:12.5px; color:#cbd5e1; font-weight:500;">Quick Check-in — Zero Scraping</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <select id="flow-hour-select" class="flow-select">
+            <option value="09:00">09:00</option>
+            <option value="10:00">10:00</option>
+            <option value="11:00">11:00</option>
+            <option value="14:00">14:00</option>
+            <option value="15:00">15:00</option>
+            <option value="16:00">16:00</option>
+          </select>
+          <button type="button" id="btn-flow-close" class="flow-icon-btn" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+      <form id="flow-form" class="flow-input-row">
+        <input id="flow-input" type="text" class="flow-input" placeholder="What did you work on? (1 line, e.g. k6 redis load test)" autocomplete="off" />
+        <button type="submit" class="flow-submit-btn">Log &amp; Match ↵</button>
+      </form>
+      <div class="flow-bar-footer">
+        <span>No calendar or Slack accessed — matched strictly from what you type.</span>
+        <span>Press Esc to close</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paste Real Day Modal -->
+  <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Paste Real Check-ins</h2>
+        <button id="btn-close-import" class="btn btn-ghost">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="helper-text" style="margin-bottom:10px;">
+          Paste one check-in per line (<code>09:00 fixed redis timeout</code>) to test draft quality &amp; unedited rate on real data.
+        </p>
+        <label class="field">
+          <span>Hourly Check-ins</span>
+          <textarea id="import-lines" rows="6" style="font-family:var(--mono);" placeholder="09:00 k6 load test&#10;10:00 login bug&#10;11:00 billing sql cleanup&#10;14:00 updated onboarding doc"></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-apply-import" class="btn btn-primary">Load &amp; Match</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="matcher.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
